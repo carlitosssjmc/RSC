@@ -3,78 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bypass de Acortadores</title>
+  <title>Bypass Multi-Estrategia</title>
   <style>
     * { box-sizing: border-box; }
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      margin: 0;
-      background: #0d0d0d;
-      color: #fff;
-      padding: 16px;
-    }
-    .container {
-      background: #1e1e1e;
-      padding: 2rem;
-      border-radius: 14px;
-      width: 100%;
-      max-width: 600px;
-      box-shadow: 0 6px 24px rgba(0,0,0,0.6);
-    }
+    body { font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #0d0d0d; color: #fff; padding: 16px; }
+    .container { background: #1e1e1e; padding: 2rem; border-radius: 14px; width: 100%; max-width: 700px; box-shadow: 0 6px 24px rgba(0,0,0,0.6); }
     h1 { margin: 0 0 1rem; font-size: 1.5rem; }
-    input[type="text"] {
-      width: 100%;
-      padding: 12px 14px;
-      border: 1px solid #333;
-      border-radius: 10px;
-      background: #2a2a2a;
-      color: #fff;
-      font-size: 1rem;
-      outline: none;
-      transition: border-color 0.2s;
-    }
+    input[type="text"] { width: 100%; padding: 12px 14px; border: 1px solid #333; border-radius: 10px; background: #2a2a2a; color: #fff; font-size: 1rem; outline: none; }
     input[type="text"]:focus { border-color: #00a86b; }
-    button {
-      width: 100%;
-      padding: 12px;
-      margin-top: 12px;
-      border: none;
-      border-radius: 10px;
-      background: #00a86b;
-      color: #fff;
-      font-size: 1rem;
-      font-weight: bold;
-      cursor: pointer;
-      transition: background 0.2s;
-    }
+    button { width: 100%; padding: 12px; margin-top: 12px; border: none; border-radius: 10px; background: #00a86b; color: #fff; font-size: 1rem; font-weight: bold; cursor: pointer; transition: background 0.2s; }
     button:hover:not(:disabled) { background: #00c47f; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    #result {
-      margin-top: 20px;
-      padding: 14px;
-      background: #2a2a2a;
-      border-radius: 10px;
-      word-break: break-all;
-      font-size: 0.95rem;
-      line-height: 1.5;
-    }
+    #result { margin-top: 20px; padding: 14px; background: #2a2a2a; border-radius: 10px; word-break: break-all; font-size: 0.95rem; line-height: 1.5; }
     #result a { color: #00ffaa; text-decoration: none; }
     #result a:hover { text-decoration: underline; }
     .error { color: #ff6b6b; }
-    .copy-btn {
-      margin-top: 10px;
-      background: #333 !important;
-      font-size: 0.9rem !important;
-    }
+    .logs { margin-top: 10px; font-size: 0.8rem; color: #888; white-space: pre-wrap; max-height: 200px; overflow-y: auto; background: #111; padding: 10px; border-radius: 8px; }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>🔗 Bypass de Acortadores</h1>
+    <h1>⚡ Bypass Multi-Estrategia (2026)</h1>
     <input type="text" id="urlInput" placeholder="Pega aquí el enlace acortado..." autocomplete="off" />
     <button id="bypassBtn">Iniciar</button>
     <div id="result"></div>
@@ -87,20 +36,14 @@
 
     async function bypass() {
       const rawUrl = input.value.trim();
-
-      if (!rawUrl) {
-        resultDiv.innerHTML = '<span class="error">Por favor, introduce una URL.</span>';
-        return;
-      }
-
-      if (!/^https?:\/\//i.test(rawUrl)) {
-        resultDiv.innerHTML = '<span class="error">La URL debe empezar con http:// o https://</span>';
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+        resultDiv.innerHTML = '<span class="error">Por favor, introduce una URL válida (http/https).</span>';
         return;
       }
 
       btn.disabled = true;
       btn.textContent = 'Resolviendo...';
-      resultDiv.innerHTML = '⏳ Analizando redirecciones...';
+      resultDiv.innerHTML = '⏳ Ejecutando múltiples estrategias de bypass...';
 
       try {
         const res = await fetch('/api/resolve?url=' + encodeURIComponent(rawUrl));
@@ -108,20 +51,28 @@
 
         if (!res.ok) throw new Error(data.error || 'Error en el servidor');
 
-        if (data.finalUrl === rawUrl) {
-          resultDiv.innerHTML = `
-            <p>⚠️ No se detectó redirección. Este parece ser el enlace final:</p>
-            <a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>
-          `;
+        let html = '';
+        if (data.finalUrl && data.finalUrl !== rawUrl) {
+          html += `<p>✅ <strong>Enlace final encontrado</strong> (Método: <code>${data.method}</code>):</p>`;
+          html += `<a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>`;
+          html += `<button class="copy-btn" id="copyBtn" style="margin-top:10px; background:#333;">📋 Copiar enlace</button>`;
         } else {
-          resultDiv.innerHTML = `
-            <p>✅ Enlace final encontrado:</p>
-            <a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>
-            <button class="copy-btn" id="copyBtn">📋 Copiar enlace</button>
-          `;
-          document.getElementById('copyBtn').addEventListener('click', () => {
+          html += `<p>⚠️ No se pudo saltar el acortador. La URL devuelta es la misma que ingresaste:</p>`;
+          html += `<a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>`;
+        }
+
+        // Mostrar logs para depuración
+        if (data.logs && data.logs.length > 0) {
+          html += `<div class="logs"><strong>📋 Registro de intentos:</strong><br>${data.logs.join('<br>')}</div>`;
+        }
+
+        resultDiv.innerHTML = html;
+
+        const copyBtn = document.getElementById('copyBtn');
+        if (copyBtn) {
+          copyBtn.addEventListener('click', () => {
             navigator.clipboard.writeText(data.finalUrl);
-            document.getElementById('copyBtn').textContent = '✅ Copiado';
+            copyBtn.textContent = '✅ Copiado';
           });
         }
       } catch (err) {

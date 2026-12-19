@@ -3,27 +3,60 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bypass Multi-Estrategia</title>
+  <title>Bypass Multi-Estrategia v3</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #0d0d0d; color: #fff; padding: 16px; }
-    .container { background: #1e1e1e; padding: 2rem; border-radius: 14px; width: 100%; max-width: 700px; box-shadow: 0 6px 24px rgba(0,0,0,0.6); }
-    h1 { margin: 0 0 1rem; font-size: 1.5rem; }
-    input[type="text"] { width: 100%; padding: 12px 14px; border: 1px solid #333; border-radius: 10px; background: #2a2a2a; color: #fff; font-size: 1rem; outline: none; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; margin: 0; background: #0d0d0d; color: #fff; padding: 16px;
+    }
+    .container {
+      background: #1e1e1e; padding: 2rem; border-radius: 14px;
+      width: 100%; max-width: 680px; box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+    }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    input[type="text"] {
+      width: 100%; padding: 12px 14px; border: 1px solid #333;
+      border-radius: 10px; background: #2a2a2a; color: #fff;
+      font-size: 0.95rem; outline: none;
+    }
     input[type="text"]:focus { border-color: #00a86b; }
-    button { width: 100%; padding: 12px; margin-top: 12px; border: none; border-radius: 10px; background: #00a86b; color: #fff; font-size: 1rem; font-weight: bold; cursor: pointer; transition: background 0.2s; }
-    button:hover:not(:disabled) { background: #00c47f; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    #result { margin-top: 20px; padding: 14px; background: #2a2a2a; border-radius: 10px; word-break: break-all; font-size: 0.95rem; line-height: 1.5; }
+    button#bypassBtn {
+      width: 100%; padding: 12px; margin-top: 12px; border: none;
+      border-radius: 10px; background: #00a86b; color: #fff;
+      font-size: 1rem; font-weight: bold; cursor: pointer;
+    }
+    button#bypassBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #result {
+      margin-top: 20px; padding: 14px; background: #2a2a2a;
+      border-radius: 10px; word-break: break-all; font-size: 0.92rem; line-height: 1.5;
+    }
     #result a { color: #00ffaa; text-decoration: none; }
     #result a:hover { text-decoration: underline; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      background: #0a4d33; color: #7dffb8; font-size: 0.75rem; margin-left: 6px;
+    }
+    .copy-btn, .open-btn {
+      margin-top: 10px; margin-right: 8px; padding: 8px 12px;
+      border: none; border-radius: 8px; background: #333; color: #fff;
+      cursor: pointer; font-size: 0.85rem;
+    }
+    .open-btn { background: #0066cc; }
+    .logs {
+      margin-top: 12px; font-size: 0.78rem; color: #aaa;
+      white-space: pre-wrap; max-height: 220px; overflow-y: auto;
+      background: #111; padding: 10px; border-radius: 8px;
+      font-family: monospace;
+    }
     .error { color: #ff6b6b; }
-    .logs { margin-top: 10px; font-size: 0.8rem; color: #888; white-space: pre-wrap; max-height: 200px; overflow-y: auto; background: #111; padding: 10px; border-radius: 8px; }
+    .warning { color: #ffcc66; }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>⚡ Bypass Multi-Estrategia (2026)</h1>
+    <h1>⚡ Bypass Multi-Estrategia v3</h1>
     <input type="text" id="urlInput" placeholder="Pega aquí el enlace acortado..." autocomplete="off" />
     <button id="bypassBtn">Iniciar</button>
     <div id="result"></div>
@@ -37,33 +70,38 @@
     async function bypass() {
       const rawUrl = input.value.trim();
       if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-        resultDiv.innerHTML = '<span class="error">Por favor, introduce una URL válida (http/https).</span>';
+        resultDiv.innerHTML = '<span class="error">Introduce una URL válida que empiece por http:// o https://</span>';
         return;
       }
 
       btn.disabled = true;
       btn.textContent = 'Resolviendo...';
-      resultDiv.innerHTML = '⏳ Ejecutando múltiples estrategias de bypass...';
+      resultDiv.innerHTML = '⏳ Ejecutando bypass.vip + relays + resolución recursiva...';
 
       try {
-        const res = await fetch('/api/resolve?url=' + encodeURIComponent(rawUrl));
+        const res = await fetch('/api/resolve?url=' + encodeURIComponent(rawUrl) + '&_t=' + Date.now());
         const data = await res.json();
 
         if (!res.ok) throw new Error(data.error || 'Error en el servidor');
 
         let html = '';
-        if (data.finalUrl && data.finalUrl !== rawUrl) {
-          html += `<p>✅ <strong>Enlace final encontrado</strong> (Método: <code>${data.method}</code>):</p>`;
-          html += `<a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>`;
-          html += `<button class="copy-btn" id="copyBtn" style="margin-top:10px; background:#333;">📋 Copiar enlace</button>`;
+
+        if (data.bypassed && data.finalUrl) {
+          html += `<p>✅ <strong>Enlace resuelto</strong> <span class="badge">${data.method || 'ok'}</span></p>`;
+          html += `<a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a><br>`;
+          if (data.apiCandidate && data.apiCandidate !== data.finalUrl) {
+            html += `<p style="font-size:0.8rem;color:#aaa;margin-top:8px;">Respuesta intermedia de la API:</p>`;
+            html += `<a href="${data.apiCandidate}" target="_blank" rel="noopener">${data.apiCandidate}</a><br>`;
+          }
+          html += `<button class="copy-btn" id="copyBtn">📋 Copiar enlace final</button>`;
+          html += `<button class="open-btn" id="openBtn">🚀 Abrir enlace final</button>`;
         } else {
-          html += `<p>⚠️ No se pudo saltar el acortador. La URL devuelta es la misma que ingresaste:</p>`;
-          html += `<a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>`;
+          html += `<p class="warning">⚠️ No se pudo saltar este acortador con las APIs públicas.</p>`;
+          html += `<p>URL original:</p><a href="${data.finalUrl}" target="_blank" rel="noopener">${data.finalUrl}</a>`;
         }
 
-        // Mostrar logs para depuración
-        if (data.logs && data.logs.length > 0) {
-          html += `<div class="logs"><strong>📋 Registro de intentos:</strong><br>${data.logs.join('<br>')}</div>`;
+        if (data.logs && data.logs.length) {
+          html += `<div class="logs"><strong>📋 Logs del backend:</strong>\n${data.logs.join('\n')}</div>`;
         }
 
         resultDiv.innerHTML = html;
@@ -73,6 +111,12 @@
           copyBtn.addEventListener('click', () => {
             navigator.clipboard.writeText(data.finalUrl);
             copyBtn.textContent = '✅ Copiado';
+          });
+        }
+        const openBtn = document.getElementById('openBtn');
+        if (openBtn) {
+          openBtn.addEventListener('click', () => {
+            window.open(data.finalUrl, '_blank', 'noopener');
           });
         }
       } catch (err) {

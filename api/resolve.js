@@ -1,7 +1,4 @@
-// api/resolve.js - Motor Multi-Estrategia para Vercel Serverless
-// Autor: Asistente IA (2026)
-
-const crypto = require('crypto');
+// api/resolve.js - Multi-Bypass v3 (GET bypass.vip + relay + resolución recursiva)
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -16,126 +13,205 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'URL inválida. Debe empezar con http:// o https://' });
   }
 
-  // Registro de intentos para depuración
   const logs = [];
-  const log = (msg) => { logs.push(msg); console.log(msg); };
+  const log = (m) => {
+    logs.push(m);
+    console.log(m);
+  };
+
+  const fetchTimeout = (target, options = {}, ms = 15000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    return fetch(target, { ...options, signal: controller.signal })
+      .finally(() => clearTimeout(timer));
+  };
+
+  // Intenta resolver redirecciones HTTP / meta-refresh / JS redirect de una URL
+  async function followOnce(targetUrl) {
+    try {
+      const r = await fetchTimeout(targetUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+        }
+      });
+
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get('location');
+        if (loc) {
+          const next = new URL(loc, targetUrl).href;
+          if (next !== targetUrl) return { next, reason: `HTTP ${r.status}` };
+        }
+      }
+
+      const ct = r.headers.get('content-type') || '';
+      if (r.status === 200 && ct.includes('text/html')) {
+        const html = await r.text();
+
+        const meta = html.match(/<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'>\s]+)/i);
+        if (meta && meta[1]) {
+          const next = new URL(meta[1], targetUrl).href;
+          if (next !== targetUrl) return { next, reason: 'meta-refresh' };
+        }
+
+        const jsLoc = html.match(/(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i)
+                   || html.match(/location\.replace\(\s*["']([^"']+)["']\s*\)/i);
+        if (jsLoc && jsLoc[1]) {
+          const next = new URL(jsLoc[1], targetUrl).href;
+          if (next !== targetUrl) return { next, reason: 'js-redirect' };
+        }
+      }
+    } catch (e) {
+      log(`   followOnce error (${targetUrl}): ${e.message}`);
+    }
+    return null;
+  }
+
+  // Resuelve una URL siguiendo hasta 3 saltos
+  async function resolveChain(startUrl, maxHops = 3) {
+    let current = startUrl;
+    for (let i = 0; i < maxHops; i++) {
+      const step = await followOnce(current);
+      if (!step) break;
+      log(`   ↪ Salto ${i + 1} (${step.reason}): ${step.next}`);
+      current = step.next;
+    }
+    return current;
+  }
+
+  // Llama a una API externa con relay si falla directo
+  async function fetchApi(targetUrl, options = {}) {
+    const proxies = [
+      null, // directo
+      (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+      (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+    ];
+
+    let lastErr = null;
+    for (const p of proxies) {
+      const finalUrl = p ? p(targetUrl) : targetUrl;
+      try {
+        const r = await fetchTimeout(finalUrl, options, 18000);
+        const text = await r.text();
+        if (r.ok) {
+          return { ok: true, text, via: p ? 'relay' : 'direct' };
+        }
+        lastErr = new Error(`HTTP ${r.status}`);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    return { ok: false, error: lastErr ? lastErr.message : 'unknown' };
+  }
 
   try {
     // ============================================================
-    // ESTRATEGIA 1: APIs de Bypass Especializadas
+    // 1) BYPASS.VIP (GET /bypass?url=...)
     // ============================================================
-    const apiEndpoints = [
-      { name: 'bypass.vip', endpoint: 'https://api.bypass.vip/', method: 'POST', bodyType: 'form' },
-      { name: 'bypass.tools', endpoint: 'https://api.bypass.tools/', method: 'POST', bodyType: 'json' },
-      { name: 'bypass-links', endpoint: 'https://bypass-links.com/api/resolve', method: 'POST', bodyType: 'json' }
-    ];
-
-    for (const api of apiEndpoints) {
-      try {
-        log(`Intentando API: ${api.name}`);
-        let fetchOptions = { method: api.method, headers: {} };
-
-        if (api.bodyType === 'form') {
-          fetchOptions.headers['Content-Type'] = 'application/x-www-form-urlencoded';
-          fetchOptions.body = new URLSearchParams({ url });
-        } else {
-          fetchOptions.headers['Content-Type'] = 'application/json';
-          fetchOptions.body = JSON.stringify({ url });
-        }
-
-        const apiRes = await fetch(api.endpoint, fetchOptions);
-        const data = await apiRes.json();
-
-        // Normalizar respuesta (diferentes APIs usan diferentes campos)
-        const finalUrl = data.destination || data.result || data.finalUrl || data.url;
-        if (finalUrl && finalUrl !== url) {
-          log(`✅ Resuelto por ${api.name}: ${finalUrl}`);
-          return res.status(200).json({ finalUrl, bypassed: true, method: api.name, logs });
-        }
-      } catch (e) {
-        log(`❌ Error en ${api.name}: ${e.message}`);
-      }
-    }
-
-    // ============================================================
-    // ESTRATEGIA 2: Redirección HTTP Directa (3xx)
-    // ============================================================
-    log('Intentando redirección HTTP directa...');
-    const httpRes = await fetch(url, {
+    log('▶ Estrategia 1: bypass.vip (GET /bypass)');
+    const bvUrl = `https://api.bypass.vip/bypass?url=${encodeURIComponent(url)}`;
+    const bvRes = await fetchApi(bvUrl, {
       method: 'GET',
-      redirect: 'manual',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
-      },
+        'User-Agent': 'Mozilla/5.0',
+        'Accept': 'application/json'
+      }
     });
 
-    if (httpRes.status >= 300 && httpRes.status < 400) {
-      const location = httpRes.headers.get('location');
-      if (location) {
-        const finalUrl = new URL(location, url).href;
-        log(`✅ Redirección HTTP encontrada: ${finalUrl}`);
-        return res.status(200).json({ finalUrl, bypassed: true, method: 'http-redirect', logs });
-      }
-    }
-
-    // ============================================================
-    // ESTRATEGIA 3: Motor de Salto de Páginas Intermedias
-    // ============================================================
-    if (httpRes.status === 200) {
-      const html = await httpRes.text();
-      log('Analizando HTML en busca de meta-refresh o JS...');
-
-      // Buscar meta refresh
-      const metaRefreshMatch = html.match(/<meta[^>]*http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"'>]+)/i);
-      if (metaRefreshMatch && metaRefreshMatch[1]) {
-        const finalUrl = new URL(metaRefreshMatch[1], url).href;
-        log(`✅ Meta-refresh detectado: ${finalUrl}`);
-        return res.status(200).json({ finalUrl, bypassed: true, method: 'meta-refresh', logs });
-      }
-
-      // Buscar window.location / location.href
-      const jsRedirectMatch = html.match(/(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i);
-      if (jsRedirectMatch && jsRedirectMatch[1]) {
-        const finalUrl = new URL(jsRedirectMatch[1], url).href;
-        log(`✅ Redirección JS detectada: ${finalUrl}`);
-        return res.status(200).json({ finalUrl, bypassed: true, method: 'js-redirect', logs });
-      }
-
-      // ============================================================
-      // ESTRATEGIA 4: Decodificación LootLabs (Fallback)
-      // ============================================================
-      // Si la URL parece de LootLabs y tiene el parámetro "data", intentamos decodificarlo.
-      // Nota: La decodificación real requiere la clave AES-256 que LootLabs genera por usuario/API.
-      // Este es un intento de "fuerza bruta" limitado o un placeholder para la lógica avanzada.
-      if (url.includes('lootlabs') || url.includes('loot-link')) {
-        log('Detectada URL de LootLabs. Intentando análisis del parámetro data...');
-        try {
-          const urlObj = new URL(url);
-          const dataParam = urlObj.searchParams.get('data');
-          if (dataParam) {
-            // Intentar decodificar Base64 (LootLabs a veces usa ofuscación simple además del cifrado)
-            const base64Decoded = Buffer.from(dataParam, 'base64').toString('utf-8');
-            // Buscar una URL dentro del texto decodificado
-            const urlMatch = base64Decoded.match(/https?:\/\/[^\s"']+/);
-            if (urlMatch) {
-              log(`✅ URL extraída de data (Base64): ${urlMatch[0]}`);
-              return res.status(200).json({ finalUrl: urlMatch[0], bypassed: true, method: 'lootlabs-decode', logs });
-            }
-          }
-        } catch (e) {
-          log(`❌ Error en decodificación LootLabs: ${e.message}`);
+    if (bvRes.ok) {
+      log(`   Respuesta cruda bypass.vip: ${bvRes.text.slice(0, 300)}`);
+      try {
+        const data = JSON.parse(bvRes.text);
+        const candidate = data.result || data.destination || data.finalUrl || data.url;
+        if (candidate && candidate !== url) {
+          log(`✅ bypass.vip devolvió: ${candidate}`);
+          const resolved = await resolveChain(candidate, 3);
+          return res.status(200).json({
+            finalUrl: resolved,
+            apiCandidate: candidate,
+            bypassed: true,
+            method: 'bypass.vip (' + bvRes.via + ')',
+            logs
+          });
+        } else {
+          log(`⚠️ bypass.vip respondió sin result válido: status=${data.status} message=${data.message || 'n/a'}`);
         }
+      } catch (e) {
+        log(`❌ bypass.vip no devolvió JSON: ${e.message}`);
+      }
+    } else {
+      log(`❌ bypass.vip falló: ${bvRes.error}`);
+    }
+
+    // ============================================================
+    // 2) OTRAS APIs (bypass.city, bypass.tools, etc.)
+    // ============================================================
+    const otherApis = [
+      { name: 'bypass.city', url: `https://api.bypass.city/bypass?url=${encodeURIComponent(url)}` },
+      { name: 'bypass.tools', url: `https://api.bypass.tools/bypass?url=${encodeURIComponent(url)}` },
+      { name: 'bypass.workers.dev', url: `https://api.bypass.workers.dev/?url=${encodeURIComponent(url)}` }
+    ];
+
+    for (const api of otherApis) {
+      log(`▶ Estrategia 2: ${api.name}`);
+      const r = await fetchApi(api.url, {
+        method: 'GET',
+        headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' }
+      });
+      if (!r.ok) {
+        log(`   ❌ ${api.name} falló: ${r.error}`);
+        continue;
+      }
+      log(`   Respuesta cruda: ${r.text.slice(0, 200)}`);
+      try {
+        const data = JSON.parse(r.text);
+        const candidate = data.result || data.destination || data.finalUrl || data.url;
+        if (candidate && candidate !== url) {
+          log(`✅ ${api.name} devolvió: ${candidate}`);
+          const resolved = await resolveChain(candidate, 3);
+          return res.status(200).json({
+            finalUrl: resolved,
+            apiCandidate: candidate,
+            bypassed: true,
+            method: api.name + ' (' + r.via + ')',
+            logs
+          });
+        }
+      } catch (e) {
+        log(`   ❌ ${api.name} respuesta no JSON`);
       }
     }
 
     // ============================================================
-    // FALLBACK FINAL: Devolver la URL original
+    // 3) FALLBACK: Redirección HTTP directa / HTML
     // ============================================================
-    log('⚠️ No se pudo resolver el enlace con ningún método.');
-    return res.status(200).json({ finalUrl: url, bypassed: false, logs });
+    log('▶ Estrategia 3: Resolución HTTP directa');
+    const directResolved = await resolveChain(url, 4);
+    if (directResolved && directResolved !== url) {
+      log(`✅ Resuelto por redirección directa: ${directResolved}`);
+      return res.status(200).json({
+        finalUrl: directResolved,
+        bypassed: true,
+        method: 'http-direct',
+        logs
+      });
+    }
+
+    // ============================================================
+    // 4) FALLBACK FINAL
+    // ============================================================
+    log('⚠️ Ninguna estrategia pudo saltar el acortador.');
+    return res.status(200).json({
+      finalUrl: url,
+      bypassed: false,
+      logs
+    });
 
   } catch (error) {
     log(`❌ Error crítico: ${error.message}`);
-    return res.status(500).json({ error: 'Error interno del servidor', logs });
+    return res.status(500).json({ error: 'Error interno', logs });
   }
 }
